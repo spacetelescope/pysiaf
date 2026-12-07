@@ -6,7 +6,7 @@ import glob
 import os
 import re
 
-__all__ = ['JWST_PRD_VERSION', 'JWST_PRD_DATA_ROOT', 'HST_PRD_VERSION', 'HST_PRD_DATA_ROOT']
+__all__ = ['JWST_PRD_VERSION', 'JWST_PRD_DATA_ROOT', 'HST_PRD_VERSION', 'HST_PRD_DATA_ROOT', 'ROMAN_PRD_VERSION', 'ROMAN_PRD_DATA_ROOT']
 
 _THIS_DIRECTORY = os.path.dirname(os.path.abspath(__file__))
 
@@ -49,6 +49,12 @@ JWST_PRD_DATA_ROOT_EXCEL = os.path.join(_DATA_ROOT, 'JWST', JWST_PRD_VERSION, 'S
 HST_PRD_VERSION = 'Latest'  # refactor JSA 2018-12-05
 HST_PRD_DATA_ROOT = os.path.join(_DATA_ROOT, 'HST')
 
+# current version of the Roman PRD containing the SIAF
+AVAILABLE_PRD_ROMAN_VERSIONS = [os.path.basename(dir_name) for dir_name in
+                               glob.glob(os.path.join(_DATA_ROOT, 'Roman', 'PRDOPSRSOC*'))]
+AVAILABLE_PRD_ROMAN_VERSIONS.sort()
+ROMAN_PRD_VERSION = AVAILABLE_PRD_ROMAN_VERSIONS[-1]
+ROMAN_PRD_DATA_ROOT = os.path.join(_DATA_ROOT, 'Roman', ROMAN_PRD_VERSION)
 
 # numerical constants
 V3_TO_YAN_OFFSET_DEG = 0.13  # offset between origin of V3 and YAN coordinate systems
