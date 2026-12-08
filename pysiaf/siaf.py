@@ -395,6 +395,9 @@ class Siaf(ApertureCollection):
             self.apertures = read.read_jwst_siaf(self.instrument, filename=filename, basepath=basepath)
             self.observatory = 'JWST'
 
+        # ApertureCollection.__init__ ran before the apertures were read
+        self.generate_toc()
+
     def __repr__(self):
         """Return string representation of instance."""
         return "<pysiaf.Siaf object Instrument={} >".format(self.instrument)
@@ -429,8 +432,12 @@ class Siaf(ApertureCollection):
         :param aperture_name: str or list
         :return:
         """
-        for aper_name in list(aperture_name):
+        if isinstance(aperture_name, str):
+            # list('NAME') would split the name into its characters
+            aperture_name = [aperture_name]
+        for aper_name in aperture_name:
             del self.apertures[aper_name]
+        self.generate_toc()
 
     @property
     def apernames(self):
