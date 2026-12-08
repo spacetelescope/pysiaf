@@ -1679,6 +1679,13 @@ class HstAperture(Aperture):
         elif self.a_shape == 'QUAD':
             points_x, points_y = self.corners(to_frame)
 
+        elif self.a_shape == 'CIRC':
+            points_x, points_y = self._circle_points(to_frame, N=100)
+
+        else:
+            raise NotImplementedError(
+                'Outline of HST aperture shape {} is not implemented'.format(self.a_shape))
+
         # return the closed polygon coordinates
         return points_x[np.append(np.arange(len(points_x)), 0)], points_y[
             np.append(np.arange(len(points_y)), 0)]
@@ -1793,7 +1800,28 @@ class HstAperture(Aperture):
             y_Idl = np.array([self.v1y, self.v2y, self.v3y, self.v4y])
             corners = SiafCoordinates(x_Idl, y_Idl, 'idl')
 
+        elif self.a_shape == 'CIRC':
+            # a circle has no corners: return four points on it, along the V2 and V3 axes
+            return self._circle_points(to_frame, N=4)
+
+        else:
+            raise NotImplementedError(
+                'Corners of HST aperture shape {} are not implemented'.format(self.a_shape))
+
         return self.convert(corners.x, corners.y, corners.frame, to_frame)
+
+    def _circle_points(self, to_frame, N=100):
+        """Return N points on the outline of a circular (CIRC) aperture.
+
+        The circle is built in the telescope (V2, V3) frame, as the FGS pickles are,
+        around the aperture centre (v2_cent, v3_cent). The SIAF major axis dimension
+        of a CIRC aperture is its diameter in arcsec.
+        """
+        phi_rad = np.linspace(0., 2 * np.pi, N, endpoint=False)
+        radius = self.maj / 2.
+        x_tel = _x_from_polar(self.v2_cent, radius, phi_rad)
+        y_tel = _y_from_polar(self.v3_cent, radius, phi_rad)
+        return self.convert(x_tel, y_tel, 'tel', to_frame)
 
     def idl_to_tel(self, x_idl, y_idl, V3IdlYAngle_deg=None, V2Ref_arcsec=None, V3Ref_arcsec=None,
                    method='planar_approximation', input_coordinates='tangent_plane',
