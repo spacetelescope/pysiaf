@@ -75,3 +75,39 @@ def test_hst_rect_aperture_not_implemented():
         aperture.corners('tel')
     with pytest.raises(NotImplementedError):
         aperture.closed_polygon_points('tel')
+
+
+@pytest.mark.parametrize('aperture_name', ['JWFC', 'IUVIS1'])
+def test_hst_detector_frame(aperture_name):
+    """Without detector attributes, the det frame of an HST aperture is its sci frame (#346)."""
+    aperture = Siaf('HST')[aperture_name]
+    assert aperture.DetSciYAngle is None and aperture.XDetRef is None
+
+    x = np.array([1., 1000., 2048.])
+    y = np.array([1., 500., 2048.])
+    np.testing.assert_allclose(aperture.det_to_sci(x, y), (x, y))
+    np.testing.assert_allclose(aperture.sci_to_det(x, y), (x, y))
+    np.testing.assert_allclose(aperture.convert(1, 1, 'sci', 'det'), (1, 1))
+    np.testing.assert_allclose(aperture.det_to_tel(x, y), aperture.sci_to_tel(x, y))
+    np.testing.assert_allclose(aperture.det_to_idl(1000, 1000), aperture.sci_to_idl(1000, 1000))
+    np.testing.assert_allclose(aperture.tel_to_det(200., 200.), aperture.tel_to_sci(200., 200.))
+    x_model, y_model = aperture.detector_transform('det', 'sci')
+    np.testing.assert_allclose([x_model(3., 4.), y_model(3., 4.)],
+                               [aperture.XSciRef + 3., aperture.YSciRef + 4.])
+
+
+def test_hst_detector_frame_attributes_are_used():
+    """Detector attributes set on an HST aperture are used, also when only some are set."""
+    aperture = Siaf('HST')['JWFC']
+    aperture.DetSciParity = -1
+    aperture.DetSciYAngle = 0.
+    # without XDetRef and YDetRef, the detector reference point is the science one
+    x_sci, y_sci = aperture.det_to_sci(aperture.XSciRef + 5., aperture.YSciRef + 7.)
+    np.testing.assert_allclose([x_sci, y_sci], [aperture.XSciRef - 5., aperture.YSciRef + 7.])
+
+    aperture.XDetRef = aperture.XSciRef + 10.
+    aperture.YDetRef = aperture.YSciRef
+    x_sci, y_sci = aperture.det_to_sci(aperture.XDetRef + 5., aperture.YDetRef + 7.)
+    np.testing.assert_allclose([x_sci, y_sci], [aperture.XSciRef - 5., aperture.YSciRef + 7.])
+    np.testing.assert_allclose(aperture.sci_to_det(x_sci, y_sci),
+                               [aperture.XDetRef + 5., aperture.YDetRef + 7.])
