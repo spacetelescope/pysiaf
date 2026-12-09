@@ -1823,6 +1823,48 @@ class HstAperture(Aperture):
         y_tel = _y_from_polar(self.v3_cent, radius, phi_rad)
         return self.convert(x_tel, y_tel, 'tel', to_frame)
 
+    def _detector_parameters(self, angle_deg=None, parity=None):
+        """Return DetSciYAngle, DetSciParity, XDetRef and YDetRef, with defaults for HST.
+
+        The HST SIAF does not describe the detector layout, so these attributes are None.
+        A missing one is taken to align the detector frame with the science frame:
+        angle 0, parity 1 and the detector reference point at the science reference point.
+        Attributes set on the aperture, and an angle or parity passed in, are used as given.
+        """
+        if angle_deg is None:
+            angle_deg = 0. if self.DetSciYAngle is None else self.DetSciYAngle
+        if parity is None:
+            parity = 1 if self.DetSciParity is None else self.DetSciParity
+        x_det_ref = self.XSciRef if self.XDetRef is None else self.XDetRef
+        y_det_ref = self.YSciRef if self.YDetRef is None else self.YDetRef
+        return angle_deg, parity, x_det_ref, y_det_ref
+
+    def detector_transform(self, from_system, to_system, angle_deg=None, parity=None):
+        """Generate transformation model to transform between det <-> sci.
+
+        Works as for the other apertures, with the defaults of _detector_parameters.
+        """
+        angle_deg, parity, x_det_ref, y_det_ref = self._detector_parameters(angle_deg, parity)
+        x_model, y_model = linear_transform_model(from_system, to_system, parity, angle_deg)
+        if from_system == 'det':
+            x_offset, y_offset = models.Shift(self.XSciRef), models.Shift(self.YSciRef)
+        else:
+            x_offset, y_offset = models.Shift(x_det_ref), models.Shift(y_det_ref)
+        return x_model | x_offset, y_model | y_offset
+
+    def det_to_sci(self, x_det, y_det, *args):
+        """Detector to science frame transformation, see _detector_parameters."""
+        x_model, y_model = self.detector_transform('det', 'sci', *args)
+        _, _, x_det_ref, y_det_ref = self._detector_parameters()
+        return x_model(x_det - x_det_ref, y_det - y_det_ref), y_model(x_det - x_det_ref,
+                                                                      y_det - y_det_ref)
+
+    def sci_to_det(self, x_sci, y_sci, *args):
+        """Science to detector frame transformation, see _detector_parameters."""
+        x_model, y_model = self.detector_transform('sci', 'det', *args)
+        return x_model(x_sci - self.XSciRef, y_sci - self.YSciRef), y_model(x_sci - self.XSciRef,
+                                                                            y_sci - self.YSciRef)
+
     def idl_to_tel(self, x_idl, y_idl, V3IdlYAngle_deg=None, V2Ref_arcsec=None, V3Ref_arcsec=None,
                    method='planar_approximation', input_coordinates='tangent_plane',
                    output_coordinates=None, verbose=False):
