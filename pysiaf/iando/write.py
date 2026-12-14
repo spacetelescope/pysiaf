@@ -11,6 +11,7 @@ Authors
 
 """
 
+import getpass
 import os
 
 import numpy as np
@@ -32,6 +33,19 @@ field_names = list(SIAF_XML_FIELD_FORMAT['field_name'])
 for attr in PRD_REQUIRED_ATTRIBUTES_ORDERED:
     index = field_names.index(attr)
     xml_decimal_precision[attr] = SIAF_XML_FIELD_FORMAT['pyformat'][index]
+
+
+def _get_username():
+    """Return the current user name for the file header.
+
+    ``os.getlogin()`` needs a controlling terminal and raises ``OSError`` in
+    containers, CI jobs and package builds, so use ``getpass.getuser()``
+    instead and fall back to a placeholder if no user name can be found.
+    """
+    try:
+        return getpass.getuser()
+    except (ImportError, KeyError, OSError):
+        return 'unknown'
 
 def write_xml_aperture(aperture_collection, aperture_name, ET, root):
     """
@@ -126,7 +140,7 @@ def write_jwst_siaf(aperture_collection, filename=None, basepath=None, label=Non
 
     filenames = []
     # hostname = os.uname()[1]
-    username = os.getlogin()
+    username = _get_username()
     timestamp = Time.now()
 
     for file_format in list(file_format):
