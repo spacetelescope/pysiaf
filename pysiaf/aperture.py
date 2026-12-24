@@ -601,6 +601,35 @@ class Aperture(object):
         """
         return matplotlib.path.Path(np.array(self.closed_polygon_points(to_frame)).T)
 
+    @staticmethod
+    def _ra_near(ra, center):
+        """Express right ascension in the turn nearest center, without altering other values."""
+        return ra + 360 * np.rint((center - ra) / 360)
+
+    def _sky_plot_ra_center(self, ra, ax, scale, transform):
+        # Reuse the longitude interval of existing data on ordinary sky axes.
+        # On projection axes the data limits may instead be in pixels.
+        ra_min, ra_max = ra.min(), ra.max()
+        if transform is None or transform is ax.transData:
+            if ax.get_autoscalex_on():
+                lo, hi = ax.dataLim.intervalx
+            else:
+                lo, hi = sorted(ax.get_xlim())
+            lo, hi = lo / scale, hi / scale
+            if np.isfinite(lo) and np.isfinite(hi) and hi - lo < 180:
+                center = (lo + hi) / 2
+                if center - 180 <= ra_min and ra_max <= center + 180:
+                    return None
+                wrapped = self._ra_near(ra, center)
+                if (np.any(wrapped != ra) and
+                        max(hi, wrapped.max()) - min(lo, wrapped.min()) < 180):
+                    return center
+        if ra_max - ra_min > 180:
+            center = self.reference_point('sky')[0] % 360
+            if np.ptp(self._ra_near(ra, center)) < 180:
+                return center
+        return None
+
     def plot(self, frame='tel', label=False, ax=None, title=False, units='arcsec',
              show_frame_origin=None, mark_ref=False, fill=True, fill_color='cyan', fill_alpha=None,
              label_rotation=0., **kwargs):
@@ -679,6 +708,12 @@ class Aperture(object):
         else:
             raise ValueError("Unknown units: " + units)
 
+        ra_center = None
+        if frame == 'sky':
+            ra_center = self._sky_plot_ra_center(x2, ax, scale, kwargs.get('transform'))
+            if ra_center is not None:
+                x = self._ra_near(x, ra_center)
+                x2 = self._ra_near(x2, ra_center)
         ax.plot(x2 * scale, y2 * scale, **kwargs)
 
         if label is not False:
@@ -701,6 +736,9 @@ class Aperture(object):
             self.plot_frame_origin(frame, which=show_frame_origin, units=units, ax=ax)
         if mark_ref:
             x_ref, y_ref = self.reference_point(frame)
+            if ra_center is not None:
+                x_ref = self._ra_near(x_ref, ra_center) * scale
+                y_ref = y_ref * scale
             ax.plot([x_ref], [y_ref], marker='+', color=ax.lines[-1].get_color())
 
         if (frame == 'tel') and (self.observatory in ['JWST', 'Roman']):
@@ -744,24 +782,34 @@ class Aperture(object):
         if isinstance(which, str):
             which = [which]
 
+        # The origin is plotted in data coordinates. An earlier transformed
+        # line can have unrelated x values (e.g. projection pixels).
+        ra_center = None
+        if frame == 'sky' and ax.lines and ax.lines[-1].get_transform() is ax.transData:
+            lo, hi = ax.dataLim.intervalx / scale
+            if np.isfinite(lo) and np.isfinite(hi) and hi - lo < 180:
+                ra_center = (lo + hi) / 2
+
+        def plot_origin(origin, color, size):
+            c1, c2 = self.convert(0, 0, origin, frame)
+            if ra_center is not None:
+                c1 = self._ra_near(c1, ra_center)
+            ax.plot(c1 * scale, c2 * scale, color=color, marker='s', markersize=size)
+
         # detector frame
         if 'det' in which or 'all' in which:
-            c1, c2 = self.convert(0, 0, 'det', frame)
-            ax.plot(c1 * scale, c2 * scale, color='red', marker='s', markersize=9)
+            plot_origin('det', 'red', 9)
 
         # science frame
         if 'sci' in which or 'all' in which:
-            c1, c2 = self.convert(0, 0, 'sci', frame)
-            ax.plot(c1 * scale, c2 * scale, color='blue', marker='s', markersize=7)
+            plot_origin('sci', 'blue', 7)
 
         # raw frame
         if 'raw' in which or 'all' in which:
-            c1, c2 = self.convert(0, 0, 'raw', frame)
-            ax.plot(c1 * scale, c2 * scale, color='black', marker='s', markersize=5)
+            plot_origin('raw', 'black', 5)
 
         if 'idl' in which or 'all' in which:
-            c1, c2 = self.convert(0, 0, 'idl', frame)
-            ax.plot(c1 * scale, c2 * scale, color='green', marker='s', markersize=3)
+            plot_origin('idl', 'green', 3)
 
     def plot_detector_channels(self, frame, color='0.5', alpha=0.3, evenoddratio=0.5, ax=None):
         """Outline the detector readout channels.
