@@ -13,8 +13,10 @@ import os
 import matplotlib
 matplotlib.use('agg')
 import matplotlib.pyplot as pl
+import numpy as np
 import pytest
 
+from ..utils import rotations
 from ..constants import JWST_TEMPORARY_DATA_ROOT
 from ..siaf import Siaf, plot_master_apertures, plot_main_apertures
 
@@ -85,3 +87,71 @@ def test_plot_main_apertures():
         pl.savefig(fig_name, transparent=True, bbox_inches='tight', pad_inches=0.05)
 
         assert os.path.isfile(fig_name)
+
+@pytest.mark.parametrize("ra", [0.0, 0.004, 359.996])
+def test_sky_aperture_crossing_zero(ra):
+    aperture = Siaf('NIRCam')['NRCA1_FULL']
+    aperture.set_attitude_matrix(
+        rotations.attitude(aperture.V2Ref, aperture.V3Ref, ra, 0.0, 0.0)
+    )
+    native_ra, native_dec = aperture.closed_polygon_points('sky', rederive=False)
+    assert np.ptp(native_ra) > 359  # calibration corners fall on both sides of zero
+    expected = ra + np.rad2deg(
+        np.arctan2(np.sin(np.deg2rad(native_ra - ra)),
+                   np.cos(np.deg2rad(native_ra - ra)))
+    )
+    fig, ax = pl.subplots()
+    try:
+        aperture.plot(frame='sky', ax=ax, label=True, mark_ref=True,
+                      show_frame_origin='idl')
+        np.testing.assert_allclose(ax.lines[0].get_xdata(), expected, rtol=0, atol=1e-12)
+        np.testing.assert_array_equal(ax.lines[0].get_ydata(), native_dec)
+        np.testing.assert_allclose(ax.patches[0].get_xy()[:, 0], expected,
+                                   rtol=0, atol=1e-12)
+        np.testing.assert_allclose(ax.texts[0].get_position()[0], expected[:-1].mean(),
+                                   rtol=0, atol=1e-12)
+        for marker in ax.lines[1:]:
+            np.testing.assert_allclose(marker.get_xdata(), [ra], rtol=0, atol=1e-12)
+    finally:
+        pl.close(fig)
+
+@pytest.mark.parametrize("chart", ["source", "limits"])
+def test_sky_aperture_overlay_crossing_zero(chart):
+    siaf = Siaf('NIRCam')
+    central = siaf['NRCA1_FULL']
+    attitude = rotations.attitude(central.V2Ref, central.V3Ref, 0, 0, 0)
+    fig, ax = pl.subplots()
+    try:
+        if chart == "source":
+            ax.scatter([0], [0])
+        else:
+            ax.set_xlim(0.1, -0.1)
+        for name in ['NRCB1_FULL', 'NRCA1_FULL', 'NRCA2_FULL']:
+            aperture = siaf[name]
+            aperture.set_attitude_matrix(attitude)
+            native_ra, native_dec = aperture.closed_polygon_points('sky', rederive=False)
+            expected = np.rad2deg(np.arctan2(np.sin(np.deg2rad(native_ra)),
+                                             np.cos(np.deg2rad(native_ra))))
+            aperture.plot(frame='sky', ax=ax)
+            np.testing.assert_allclose(ax.lines[-1].get_xdata(), expected, rtol=0, atol=1e-12)
+            np.testing.assert_array_equal(ax.lines[-1].get_ydata(), native_dec)
+        assert np.ptp(ax.dataLim.intervalx) < 0.1
+    finally:
+        pl.close(fig)
+
+
+def test_sky_origin_after_transformed_line():
+    from matplotlib.transforms import Affine2D
+
+    aperture = Siaf('NIRCam')['NRCA1_FULL']
+    aperture.set_attitude_matrix(
+        rotations.attitude(aperture.V2Ref, aperture.V3Ref, 200, 30, 40)
+    )
+    fig, ax = pl.subplots()
+    try:
+        transform = Affine2D().translate(-350, 0) + ax.transData
+        ax.plot([549, 551], [29, 31], transform=transform)
+        aperture.plot_frame_origin('sky', which='idl', ax=ax)
+        np.testing.assert_allclose(ax.lines[-1].get_xydata(), [[200, 30]], rtol=0, atol=1e-12)
+    finally:
+        pl.close(fig)
